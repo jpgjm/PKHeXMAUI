@@ -1,0 +1,835 @@
+diff --git a/AppShell.xaml b/AppShell.xaml
+index f9adfe0..871cebf 100644
+--- a/AppShell.xaml
++++ b/AppShell.xaml
+@@ -114,5 +114,8 @@
+             <ShellContent Title="Save Editors" ContentTemplate="{DataTemplate local:SaveEditors}"/>
+         </Tab>
+     </FlyoutItem>
++    <FlyoutItem Title="Debug Log">
++        <ShellContent Title="Debug Log" ContentTemplate="{DataTemplate local:LogPage}" Route="LogPage"/>
++    </FlyoutItem>
+    
+ </Shell>
+diff --git a/AppShell.xaml.cs b/AppShell.xaml.cs
+index 1893834..6e4f57a 100644
+--- a/AppShell.xaml.cs
++++ b/AppShell.xaml.cs
+@@ -557,7 +557,7 @@ public partial class AppShell : Shell
+ 
+     private async void LoadBoxesClicked(object sender, EventArgs e)
+     {
+-        var folder = await FolderPicker.PickAsync(CancellationToken.None);
++        var folder = await PickedFolders.PickAsync(CancellationToken.None);
+         if (folder.IsSuccessful)
+         {
+             foreach (var f in Directory.GetFiles(folder.Folder.Path))
+@@ -585,14 +585,14 @@ public partial class AppShell : Shell
+     {
+         if (await DisplayAlertAsync("Dump","Dump All Boxes?", "yes", "cancel"))
+         {
+-            var result = await FolderPicker.PickAsync(CancellationToken.None);
++            var result = await PickedFolders.PickAsync(CancellationToken.None);
+             if(result.IsSuccessful)
+                 BoxExport.Export(sav, result.Folder.Path, BoxExportSettings.Default);
+             return;
+         }
+         else if(await DisplayAlertAsync("Dump","Dump Current Box?", "yes", "cancel"))
+         {
+-            var result = await FolderPicker.PickAsync(CancellationToken.None);
++            var result = await PickedFolders.PickAsync(CancellationToken.None);
+             if (result.IsSuccessful)
+                 BoxExport.Export(sav,result.Folder.Path, BoxExportSettings.Default with { Scope = BoxExportScope.Current });
+             return;
+diff --git a/MauiProgram.cs b/MauiProgram.cs
+index 0889e8c..aeb4820 100644
+--- a/MauiProgram.cs
++++ b/MauiProgram.cs
+@@ -9,6 +9,8 @@ public static class MauiProgram
+ {
+         public static MauiApp CreateMauiApp()
+         {
++                AppLog.Start();
++                PickedFolders.RestorePersisted();
+                 var builder = MauiApp.CreateBuilder();
+                 builder
+                         .UseMauiApp<App>()
+diff --git a/PKHeX.MAUI.csproj b/PKHeX.MAUI.csproj
+index 9b7fc65..90c346b 100644
+--- a/PKHeX.MAUI.csproj
++++ b/PKHeX.MAUI.csproj
+@@ -513,4 +513,12 @@
+ 	<ItemGroup>
+ 	  <Folder Include="SaveEditors\TrainerEditors\gen8b\" />
+ 	</ItemGroup>
++	<!-- iOS (PKHeXMAUI_Project patch): bundle ID = the Android package name (AssemblyName, as
++	     .NET for Android derives it when ApplicationId is empty). CFBundleVersion = integration build. -->
++	<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-ios'">
++		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
++		<ApplicationId>PKHeX.MAUI</ApplicationId>
++		<ApplicationTitle>PKHeX MAUI</ApplicationTitle>
++		<ApplicationVersion Condition="'$(IntegrationBuild)' != ''">$(IntegrationBuild)</ApplicationVersion>
++	</PropertyGroup>
+ </Project>
+diff --git a/Platforms/iOS/Info.plist b/Platforms/iOS/Info.plist
+index be69d44..90f17bf 100644
+--- a/Platforms/iOS/Info.plist
++++ b/Platforms/iOS/Info.plist
+@@ -26,6 +26,27 @@
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
++	<key>UIApplicationSceneManifest</key>
++	<dict>
++		<key>UIApplicationSupportsMultipleScenes</key>
++		<false/>
++		<key>UISceneConfigurations</key>
++		<dict>
++			<key>UIWindowSceneSessionRoleApplication</key>
++			<array>
++				<dict>
++					<key>UISceneConfigurationName</key>
++					<string>__MAUI_DEFAULT_SCENE_CONFIGURATION__</string>
++					<key>UISceneDelegateClassName</key>
++					<string>SceneDelegate</string>
++				</dict>
++			</array>
++		</dict>
++	</dict>
++	<key>UIFileSharingEnabled</key>
++	<true/>
++	<key>LSSupportsOpeningDocumentsInPlace</key>
++	<true/>
+ 	<key>XSAppIconAssets</key>
+ 	<string>Assets.xcassets/icon.appiconset</string>
+ </dict>
+diff --git a/Platforms/iOS/SceneDelegate.cs b/Platforms/iOS/SceneDelegate.cs
+new file mode 100644
+index 0000000..a2e1c47
+--- /dev/null
++++ b/Platforms/iOS/SceneDelegate.cs
+@@ -0,0 +1,10 @@
++using Foundation;
++
++namespace PKHeXMAUI;
++
++// UIKit scene lifecycle: required when building with the iOS 27 SDK (MT7199).
++// Same as the .NET MAUI 10.0.120 maui-mobile template.
++[Register("SceneDelegate")]
++public class SceneDelegate : MauiUISceneDelegate
++{
++}
+diff --git a/SaveEditors/Event Flags/EventResearch.xaml.cs b/SaveEditors/Event Flags/EventResearch.xaml.cs
+index 27fab7a..5a9d38d 100644
+--- a/SaveEditors/Event Flags/EventResearch.xaml.cs	
++++ b/SaveEditors/Event Flags/EventResearch.xaml.cs	
+@@ -69,7 +69,7 @@ public partial class EventResearch : ContentPage
+ 
+     private async void B_LoadOld_Clicked(object sender, EventArgs e)
+     {
+-        var result = await FilePicker.PickAsync();
++        var result = await PickedFiles.PickAsync();
+         if (result is not null)
+         {
+             L_Old.Text = result.FullPath;
+@@ -78,7 +78,7 @@ public partial class EventResearch : ContentPage
+ 
+     private async void B_LoadNew_Clicked(object sender, EventArgs e)
+     {
+-        var result = await FilePicker.PickAsync();
++        var result = await PickedFiles.PickAsync();
+         if (result is not null)
+         {
+             L_New.Text = result.FullPath;
+diff --git a/SaveEditors/Gen2/EventResearch2.xaml.cs b/SaveEditors/Gen2/EventResearch2.xaml.cs
+index 7b92709..5db5936 100644
+--- a/SaveEditors/Gen2/EventResearch2.xaml.cs
++++ b/SaveEditors/Gen2/EventResearch2.xaml.cs
+@@ -69,7 +69,7 @@ public partial class EventResearch2 : ContentPage
+ 
+     private async void B_LoadOld_Clicked(object sender, EventArgs e)
+     {
+-        var result = await FilePicker.PickAsync();
++        var result = await PickedFiles.PickAsync();
+         if (result is not null)
+         {
+             L_Old.Text = result.FullPath;
+@@ -78,7 +78,7 @@ public partial class EventResearch2 : ContentPage
+ 
+     private async void B_LoadNew_Clicked(object sender, EventArgs e)
+     {
+-        var result = await FilePicker.PickAsync();
++        var result = await PickedFiles.PickAsync();
+         if (result is not null)
+         {
+             L_New.Text = result.FullPath;
+diff --git a/SaveEditors/Gen4/ChatterEditor.xaml.cs b/SaveEditors/Gen4/ChatterEditor.xaml.cs
+index 500adf4..ffb8124 100644
+--- a/SaveEditors/Gen4/ChatterEditor.xaml.cs
++++ b/SaveEditors/Gen4/ChatterEditor.xaml.cs
+@@ -59,7 +59,7 @@ public partial class ChatterEditor : ContentPage
+ 
+     private async void B_Importpcm_clicked(object sender, EventArgs e)
+     {
+-        var soundfile = await FilePicker.PickAsync();
++        var soundfile = await PickedFiles.PickAsync();
+         if(soundfile == null)
+             return;
+         var len = new FileInfo(soundfile.FullPath).Length;
+diff --git a/SaveEditors/Gen5/Misc/MiscCityForest.xaml.cs b/SaveEditors/Gen5/Misc/MiscCityForest.xaml.cs
+index bfd900d..30079b2 100644
+--- a/SaveEditors/Gen5/Misc/MiscCityForest.xaml.cs
++++ b/SaveEditors/Gen5/Misc/MiscCityForest.xaml.cs
+@@ -18,13 +18,13 @@ public partial class MiscCityForest : ContentPage
+     {
+         if (SAV is not SAV5BW bw)
+             return;
+-        var sfd = await FolderPicker.PickAsync("");
+-        if (sfd == null)
++        var sfd = await PickedFolders.PickAsync("");
++        if (!sfd.IsSuccessful)
+             return;
+         var filename = string.Format(ForestCityBinPath, SAV.Version);
+ 
+         var data = bw.Forest.ForestCity.Span;
+-        File.WriteAllBytes(sfd.Folder + filename, data);
++        File.WriteAllBytes(Path.Combine(sfd.Folder.Path, filename), data);
+     }
+ 
+     private async void B_ImportFC_Click(object sender, EventArgs e)
+@@ -32,18 +32,18 @@ public partial class MiscCityForest : ContentPage
+         if (SAV is not SAV5BW bw)
+             return;
+ 
+-        var ofd = await FilePicker.PickAsync();
++        var ofd = await PickedFiles.PickAsync();
+         if (ofd == null)
+             return;
+ 
+-        var fi = new FileInfo(ofd.FileName);
++        var fi = new FileInfo(ofd.FullPath);
+         if (fi.Length != WhiteBlack5BW.ForestCitySize)
+         {
+             await DisplayAlertAsync("error",string.Format(MessageStrings.MsgFileSizeIncorrect, fi.Length, WhiteBlack5BW.ForestCitySize), "cancel");
+             return;
+         }
+ 
+-        var data = File.ReadAllBytes(ofd.FileName);
++        var data = File.ReadAllBytes(ofd.FullPath);
+         bw.SetData(bw.Forest.ForestCity.Span, data);
+     }
+ }
+\ No newline at end of file
+diff --git a/SaveEditors/SaveAccessors/gen8+/BlockEditor8.xaml.cs b/SaveEditors/SaveAccessors/gen8+/BlockEditor8.xaml.cs
+index ee8e762..86c110c 100644
+--- a/SaveEditors/SaveAccessors/gen8+/BlockEditor8.xaml.cs
++++ b/SaveEditors/SaveAccessors/gen8+/BlockEditor8.xaml.cs
+@@ -125,7 +125,7 @@ namespace PKHeXMAUI
+         }
+         private async void ExportBlocksFolder(object sender, EventArgs e)
+         {
+-            var FolderResults = await FolderPicker.PickAsync(CancellationToken.None);
++            var FolderResults = await PickedFolders.PickAsync(CancellationToken.None);
+             if (FolderResults.IsSuccessful)
+             {
+                 var path = FolderResults.Folder.Path;
+@@ -145,7 +145,7 @@ namespace PKHeXMAUI
+ 
+         private async void ImportBlocksFolder(object sender, EventArgs e)
+         {
+-            var FolderResults = await FolderPicker.PickAsync(CancellationToken.None);
++            var FolderResults = await PickedFolders.PickAsync(CancellationToken.None);
+             if (FolderResults.IsSuccessful)
+             {
+                 var failed = SCBlockUtil.ImportBlocksFromFolder(FolderResults.Folder.Path,SAV);
+@@ -173,7 +173,7 @@ namespace PKHeXMAUI
+         private void ImportCurrentBlock_Clicked(object sender, EventArgs e) => ImportSelectBlock(CurrentBlock);
+         private async void ImportSelectBlock(SCBlock blockTarget)
+         {
+-            var Pickedfile = await FilePicker.PickAsync();
++            var Pickedfile = await PickedFiles.PickAsync();
+             if (Pickedfile is null)
+                 return;
+             var data = blockTarget.Data;
+@@ -190,7 +190,7 @@ namespace PKHeXMAUI
+ 
+         private async void ExportAllSingleFile(object sender, EventArgs e)
+         {
+-            var folder = await FolderPicker.PickAsync(CancellationToken.None);
++            var folder = await PickedFolders.PickAsync(CancellationToken.None);
+             if (!folder.IsSuccessful)
+                 return;
+             var path = folder.Folder.Path;
+diff --git a/SaveEditors/WondercardEditor.xaml.cs b/SaveEditors/WondercardEditor.xaml.cs
+index 947eaa9..54c0776 100644
+--- a/SaveEditors/WondercardEditor.xaml.cs
++++ b/SaveEditors/WondercardEditor.xaml.cs
+@@ -387,7 +387,7 @@ public partial class WondercardEditor : ContentPage
+     }
+     private async void B_ImportClick(object sender, EventArgs e)
+     {
+-        var import = await FilePicker.PickAsync();
++        var import = await PickedFiles.PickAsync();
+         if (import is null)
+             return;
+ 
+diff --git a/Settings/PKHeXSettings.xaml.cs b/Settings/PKHeXSettings.xaml.cs
+index 0e81bef..2d290a8 100644
+--- a/Settings/PKHeXSettings.xaml.cs
++++ b/Settings/PKHeXSettings.xaml.cs
+@@ -270,7 +270,7 @@ public class GenericCollectionSelector : DataTemplateSelector
+                             var tap = new TapGestureRecognizer() { NumberOfTapsRequired = 1 };
+                             tap.Tapped +=async (s, e) =>
+                             {
+-                                var path = await FolderPicker.PickAsync(CancellationToken.None);
++                                var path = await PickedFolders.PickAsync("", CancellationToken.None, persist: true);
+                                 if (!path.IsSuccessful) return;
+                                 if (s is null) return;
+                                 ((Editor)s).Text = $"{path.Folder.Path}/";
+diff --git a/Util/AppLog.cs b/Util/AppLog.cs
+new file mode 100644
+index 0000000..fcdb8fc
+--- /dev/null
++++ b/Util/AppLog.cs
+@@ -0,0 +1,131 @@
++using System.Collections.ObjectModel;
++using System.Text;
++
++namespace PKHeXMAUI;
++
++/// <summary>Severity of an in-app log line.</summary>
++public enum LogLevel { Debug, Info, Warning, Error }
++
++/// <summary>One line of the in-app log.</summary>
++public sealed record LogEntry(DateTime Time, LogLevel Level, string Category, string Message)
++{
++    public string Text => $"{Time:yyyy-MM-dd HH:mm:ss.fff} [{Level.ToString().ToUpperInvariant()}] {Category}: {Message}";
++    public Color TextColor => Level switch
++    {
++        LogLevel.Error => Colors.Red,
++        LogLevel.Warning => Colors.Orange,
++        LogLevel.Debug => Colors.Gray,
++        _ => Colors.White,
++    };
++}
++
++/// <summary>
++/// In-app log (added for the iOS build: there is no Xcode console without a Mac).
++/// Lines are kept in memory for the log page and appended to a file so that the log
++/// of the previous run, including a crash, can be shared.
++/// </summary>
++public static class AppLog
++{
++    private const int MaxEntries = 2000;
++    private const long MaxFileBytes = 2 * 1024 * 1024;
++    private static readonly object Gate = new();
++    private static string? filePath;
++
++    /// <summary>Entries of this run, newest last. Only touch it on the main thread.</summary>
++    public static ObservableCollection<LogEntry> Entries { get; } = [];
++
++    /// <summary>Path of the log file (current run and the previous runs).</summary>
++    public static string FilePath => filePath ??= Path.Combine(FileSystem.AppDataDirectory, "logs", "app.log");
++
++    public static void D(string category, string message) => Write(LogLevel.Debug, category, message);
++    public static void I(string category, string message) => Write(LogLevel.Info, category, message);
++    public static void W(string category, string message) => Write(LogLevel.Warning, category, message);
++    public static void E(string category, string message, Exception? ex = null) =>
++        Write(LogLevel.Error, category, ex is null ? message : $"{message}: {ex}");
++
++    public static void Write(LogLevel level, string category, string message)
++    {
++        var entry = new LogEntry(DateTime.Now, level, category, message);
++        System.Diagnostics.Debug.WriteLine(entry.Text);
++        lock (Gate)
++        {
++            try
++            {
++                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
++                var info = new FileInfo(FilePath);
++                if (info.Exists && info.Length > MaxFileBytes)
++                {
++                    File.Move(FilePath, FilePath + ".old", true);
++                }
++                File.AppendAllText(FilePath, entry.Text + Environment.NewLine, Encoding.UTF8);
++            }
++            catch (Exception ex)
++            {
++                System.Diagnostics.Debug.WriteLine($"AppLog: cannot write the log file: {ex.Message}");
++            }
++        }
++        if (MainThread.IsMainThread)
++            Add(entry);
++        else
++            MainThread.BeginInvokeOnMainThread(() => Add(entry));
++    }
++
++    private static void Add(LogEntry entry)
++    {
++        Entries.Add(entry);
++        while (Entries.Count > MaxEntries)
++            Entries.RemoveAt(0);
++    }
++
++    /// <summary>Starts the log: catches unhandled exceptions and writes the version and the device once.</summary>
++    public static void Start()
++    {
++        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
++            E("Crash", $"Unhandled exception (terminating={e.IsTerminating})", e.ExceptionObject as Exception);
++        TaskScheduler.UnobservedTaskException += (_, e) =>
++        {
++            E("Crash", "Unobserved task exception", e.Exception);
++            e.SetObserved();
++        };
++        Write(LogLevel.Info, "App", "----- start -----");
++        I("App", $"{AppInfo.Current.Name} {AppInfo.Current.VersionString} ({AppInfo.Current.BuildString}) package={AppInfo.Current.PackageName}");
++        I("App", $"Device: {DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model} ({DeviceInfo.Current.Idiom}), {DeviceInfo.Current.Platform} {DeviceInfo.Current.VersionString}, type={DeviceInfo.Current.DeviceType}");
++        I("App", $"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, culture={System.Globalization.CultureInfo.CurrentCulture.Name}");
++    }
++
++    /// <summary>Clears the entries of this run and the log file.</summary>
++    public static void Clear()
++    {
++        lock (Gate)
++        {
++            try
++            {
++                if (File.Exists(FilePath)) File.Delete(FilePath);
++                if (File.Exists(FilePath + ".old")) File.Delete(FilePath + ".old");
++            }
++            catch (Exception ex)
++            {
++                System.Diagnostics.Debug.WriteLine($"AppLog: cannot clear the log file: {ex.Message}");
++            }
++        }
++        Entries.Clear();
++        I("App", "Log cleared");
++    }
++
++    /// <summary>Copies the log file (older part first) to the cache folder for sharing.</summary>
++    public static string ExportCopy()
++    {
++        var dest = Path.Combine(FileSystem.CacheDirectory, $"PKHeXMAUI-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
++        lock (Gate)
++        {
++            using var output = File.Create(dest);
++            foreach (var p in new[] { FilePath + ".old", FilePath })
++            {
++                if (!File.Exists(p)) continue;
++                using var input = File.OpenRead(p);
++                input.CopyTo(output);
++            }
++        }
++        return dest;
++    }
++}
+diff --git a/Util/LogPage.cs b/Util/LogPage.cs
+new file mode 100644
+index 0000000..b1c6e6e
+--- /dev/null
++++ b/Util/LogPage.cs
+@@ -0,0 +1,57 @@
++namespace PKHeXMAUI;
++
++/// <summary>Shows the in-app log (<see cref="AppLog"/>) with share and clear buttons.</summary>
++public class LogPage : ContentPage
++{
++    private readonly CollectionView list;
++
++    public LogPage()
++    {
++        Title = "Debug Log";
++        BackgroundColor = Colors.Black;
++        list = new CollectionView
++        {
++            ItemsSource = AppLog.Entries,
++            ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView,
++            ItemTemplate = new DataTemplate(() =>
++            {
++                var label = new Label { FontSize = 11, LineBreakMode = LineBreakMode.CharacterWrap, Padding = new Thickness(6, 2) };
++                label.SetBinding(Label.TextProperty, nameof(LogEntry.Text));
++                label.SetBinding(Label.TextColorProperty, nameof(LogEntry.TextColor));
++                return label;
++            }),
++        };
++        var share = new Button { Text = "Share" };
++        share.Clicked += OnShare;
++        var clear = new Button { Text = "Clear" };
++        clear.Clicked += OnClear;
++        var buttons = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 8, Padding = 8 };
++        buttons.Add(share, 0);
++        buttons.Add(clear, 1);
++        var root = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
++        root.Add(buttons, 0, 0);
++        root.Add(list, 0, 1);
++        Content = root;
++    }
++
++    private async void OnShare(object? sender, EventArgs e)
++    {
++        try
++        {
++            var path = AppLog.ExportCopy();
++            AppLog.I("Log", $"Sharing {path}");
++            await Share.Default.RequestAsync(new ShareFileRequest { Title = "PKHeX MAUI log", File = new ShareFile(path, "text/plain") });
++        }
++        catch (Exception ex)
++        {
++            AppLog.E("Log", "Share failed", ex);
++            await DisplayAlertAsync("Log", $"Share failed: {ex.Message}", "OK");
++        }
++    }
++
++    private async void OnClear(object? sender, EventArgs e)
++    {
++        if (await DisplayAlertAsync("Log", "Clear the log?", "Clear", "Cancel"))
++            AppLog.Clear();
++    }
++}
+diff --git a/Util/PickedFiles.cs b/Util/PickedFiles.cs
+new file mode 100644
+index 0000000..06a72ba
+--- /dev/null
++++ b/Util/PickedFiles.cs
+@@ -0,0 +1,183 @@
++using CommunityToolkit.Maui.Core.Primitives;
++using CommunityToolkit.Maui.Storage;
++#if IOS
++using Foundation;
++using UIKit;
++using UniformTypeIdentifiers;
++#endif
++
++namespace PKHeXMAUI;
++
++/// <summary>
++/// File picking that returns a path the app can read with System.IO on every platform.
++/// On iOS, FilePicker opens the original file (UIDocumentPickerMode.Open) and stops the
++/// security-scoped access before it returns, so File.ReadAllBytes(result.FullPath) fails for
++/// files outside the app. Here the picked file is copied into the cache folder instead.
++/// </summary>
++public static class PickedFiles
++{
++    public static async Task<FileResult?> PickAsync(PickOptions? options = null)
++    {
++        var result = await FilePicker.Default.PickAsync(options);
++        if (result is null)
++        {
++            AppLog.I("Picker", "File pick cancelled");
++            return null;
++        }
++#if IOS
++        try
++        {
++            var dir = Path.Combine(FileSystem.CacheDirectory, "picked", Guid.NewGuid().ToString("N"));
++            Directory.CreateDirectory(dir);
++            var dest = Path.Combine(dir, result.FileName);
++            await using (var input = await result.OpenReadAsync())
++            await using (var output = File.Create(dest))
++            {
++                await input.CopyToAsync(output);
++            }
++            AppLog.I("Picker", $"Picked {result.FullPath} -> copied to {dest} ({new FileInfo(dest).Length} bytes)");
++            return new FileResult(dest);
++        }
++        catch (Exception ex)
++        {
++            AppLog.E("Picker", $"Cannot read the picked file {result.FullPath}", ex);
++            throw;
++        }
++#else
++        AppLog.I("Picker", $"Picked {result.FullPath}");
++        return result;
++#endif
++    }
++}
++
++/// <summary>
++/// Folder picking that keeps the folder readable and writable with System.IO.
++/// On iOS, CommunityToolkit's FolderPicker only returns the path and never starts the
++/// security-scoped access, so Directory.GetFiles / File.WriteAllBytes on it fail.
++/// Here the access is started and kept for the rest of the run. With persist=true the
++/// folder is also stored as a bookmark and the access is restored at the next launch.
++/// </summary>
++public static class PickedFolders
++{
++    public static Task<FolderPickerResult> PickAsync(CancellationToken cancellationToken) => PickAsync("", cancellationToken);
++
++    public static async Task<FolderPickerResult> PickAsync(string initialPath, CancellationToken cancellationToken = default, bool persist = false)
++    {
++#if IOS
++        var result = await PickIosAsync(persist, cancellationToken);
++#else
++        var result = string.IsNullOrEmpty(initialPath)
++            ? await FolderPicker.Default.PickAsync(cancellationToken)
++            : await FolderPicker.Default.PickAsync(initialPath, cancellationToken);
++#endif
++        if (result.IsSuccessful)
++            AppLog.I("Picker", $"Picked folder {result.Folder.Path}");
++        else if (result.IsCancelled)
++            AppLog.I("Picker", "Folder pick cancelled");
++        else
++            AppLog.E("Picker", "Folder pick failed", result.Exception);
++        return result;
++    }
++
++#if IOS
++    private const string BookmarksKey = "ios_folder_bookmarks";
++    // Kept so that the security-scoped access stays valid for the rest of the run.
++    private static readonly List<NSUrl> Accessed = [];
++
++    private static async Task<FolderPickerResult> PickIosAsync(bool persist, CancellationToken cancellationToken)
++    {
++        var tcs = new TaskCompletionSource<FolderPickerResult>(TaskCreationOptions.RunContinuationsAsynchronously);
++        await MainThread.InvokeOnMainThreadAsync(() =>
++        {
++            var parent = Microsoft.Maui.ApplicationModel.Platform.GetCurrentUIViewController();
++            if (parent is null)
++            {
++                tcs.TrySetResult(new FolderPickerResult(null, new FolderPickerException("No view controller to present the folder picker.")));
++                return;
++            }
++            var picker = new UIDocumentPickerViewController([UTTypes.Folder]) { AllowsMultipleSelection = false };
++            picker.DidPickDocumentAtUrls += (_, e) =>
++            {
++                if (e.Urls.Length == 0 || e.Urls[0].Path is null)
++                {
++                    tcs.TrySetResult(new FolderPickerResult(null, new FolderPickerException("No folder was selected.")));
++                    return;
++                }
++                var url = e.Urls[0];
++                var started = url.StartAccessingSecurityScopedResource();
++                AppLog.I("Picker", $"Security-scoped access to {url.Path}: {(started ? "started" : "not needed or refused")}");
++                if (started)
++                    lock (Accessed) Accessed.Add(url);
++                if (persist)
++                    SaveBookmark(url);
++                tcs.TrySetResult(new FolderPickerResult(new Folder(url.Path!, url.LastPathComponent ?? url.Path!), null));
++            };
++            picker.WasCancelled += (_, _) => tcs.TrySetResult(new FolderPickerResult(null, new OperationCanceledException()));
++            if (picker.PresentationController is not null)
++                picker.PresentationController.Delegate = new DismissDelegate(() => tcs.TrySetResult(new FolderPickerResult(null, new OperationCanceledException())));
++            parent.PresentViewController(picker, true, null);
++        });
++        using var registration = cancellationToken.Register(() => tcs.TrySetResult(new FolderPickerResult(null, new OperationCanceledException(cancellationToken))));
++        return await tcs.Task;
++    }
++
++    private sealed class DismissDelegate(Action onDismissed) : UIAdaptivePresentationControllerDelegate
++    {
++        public override void DidDismiss(UIPresentationController presentationController) => onDismissed();
++    }
++
++    private static void SaveBookmark(NSUrl url)
++    {
++        var data = url.CreateBookmarkData((NSUrlBookmarkCreationOptions)0, [], null, out var error);
++        if (error is not null || data is null)
++        {
++            AppLog.E("Picker", $"Cannot create a bookmark for {url.Path}: {error?.LocalizedDescription}");
++            return;
++        }
++        var list = LoadBookmarks();
++        list.RemoveAll(b => ResolvePath(b) == url.Path);
++        list.Add(data.GetBase64EncodedString(NSDataBase64EncodingOptions.None));
++        Preferences.Default.Set(BookmarksKey, string.Join('\n', list));
++        AppLog.I("Picker", $"Bookmark saved for {url.Path} ({list.Count} folder(s) remembered)");
++    }
++
++    private static List<string> LoadBookmarks() =>
++        [.. Preferences.Default.Get(BookmarksKey, "").Split('\n', StringSplitOptions.RemoveEmptyEntries)];
++
++    private static string? ResolvePath(string base64)
++    {
++        var data = new NSData(base64, NSDataBase64DecodingOptions.None);
++        var url = NSUrl.FromBookmarkData(data, NSUrlBookmarkResolutionOptions.WithoutUI, null, out _, out var error);
++        return error is null ? url?.Path : null;
++    }
++
++    /// <summary>Restores the access to the folders saved with persist=true. Call once at launch.</summary>
++    public static void RestorePersisted()
++    {
++        foreach (var b in LoadBookmarks())
++        {
++            try
++            {
++                var data = new NSData(b, NSDataBase64DecodingOptions.None);
++                var url = NSUrl.FromBookmarkData(data, NSUrlBookmarkResolutionOptions.WithoutUI, null, out var isStale, out var error);
++                if (error is not null || url is null)
++                {
++                    AppLog.W("Picker", $"Cannot resolve a saved folder bookmark: {error?.LocalizedDescription}");
++                    continue;
++                }
++                var started = url.StartAccessingSecurityScopedResource();
++                if (started)
++                    lock (Accessed) Accessed.Add(url);
++                AppLog.I("Picker", $"Restored folder {url.Path} (access {(started ? "started" : "not started")}, stale={isStale})");
++            }
++            catch (Exception ex)
++            {
++                AppLog.E("Picker", "Cannot restore a saved folder", ex);
++            }
++        }
++    }
++#else
++    /// <summary>No-op outside iOS.</summary>
++    public static void RestorePersisted() { }
++#endif
++}
+diff --git a/Util/comboBox.xaml.cs b/Util/comboBox.xaml.cs
+index cff1f9f..0eac769 100644
+--- a/Util/comboBox.xaml.cs
++++ b/Util/comboBox.xaml.cs
+@@ -1,6 +1,10 @@
+ #if ANDROID
+ using Android.Widget;
+ #endif
++#if IOS
++using CoreGraphics;
++using UIKit;
++#endif
+ using Microsoft.Maui.Platform;
+ using PKHeX.Core;
+ using System.Collections;
+@@ -83,7 +87,7 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+             cell.Add(label);
+             return cell;
+         });
+-#if ANDROID
++#if ANDROID || IOS
+         entry.Unfocused += (s, e) => popupWindow.Dismiss();
+ #endif
+         picker.ZIndex = 1;
+@@ -123,7 +127,7 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+     private void entry_textChanged(object sender, TextChangedEventArgs e)
+     {
+         if (picker.ItemsSource is null) return;
+-#if ANDROID
++#if ANDROID || IOS
+         if (popupWindow?.IsShowing == false) ShowDropdown();
+ #endif
+         if (entry.Text.Length == 8)
+@@ -159,7 +163,7 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+         SelectedItem = picker.SelectedItem;
+         SelectedIndex = ItemSource.Cast<object>().ToList().IndexOf(SelectedItem);
+         SelectedIndexChanged?.Invoke(this, e!);
+-#if ANDROID
++#if ANDROID || IOS
+         popupWindow?.Dismiss();
+ #endif
+     }
+@@ -180,7 +184,7 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+     /// </summary>
+     public void HideList()
+     {
+-        #if ANDROID
++        #if ANDROID || IOS
+         popupWindow.Dismiss();
+       #endif
+     }
+@@ -214,6 +218,8 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+     }
+ #if ANDROID
+     private PopupWindow popupWindow = new();
++#elif IOS
++    private DropdownOverlay popupWindow = new();
+ #endif
+     /// <summary>
+     /// Shows the dropdown Listview. Currently for Android Only. To-Do: All Other Platforms.
+@@ -232,8 +238,84 @@ public partial class comboBox : Microsoft.Maui.Controls.ContentView
+ 
+         var parentView = this.entry.ToPlatform(this.Handler.MauiContext);
+         popupWindow.ShowAsDropDown(parentView);
++#elif IOS
++        if (this.Handler?.MauiContext is not { } context) { return; }
++        popupWindow?.Dismiss();
++        popupWindow = new DropdownOverlay();
++        popupWindow.Show(picker, this.entry, context, this.Width * 2, 300);
+ #endif
+     }
++#if IOS
++    /// <summary>
++    /// iOS version of the Android PopupWindow used by <see cref="ShowDropdown"/>: puts the
++    /// list view in a floating view on the window, below the entry (above it when there is
++    /// no room below). A touch outside the list closes it and still reaches what was touched.
++    /// </summary>
++    private sealed class DropdownOverlay
++    {
++        private UIView? container;
++        private PassThroughView? backdrop;
++        public bool IsShowing => container?.Superview is not null;
++
++        public void Show(View list, View anchor, IMauiContext context, double width, double height)
++        {
++            var anchorView = anchor.Handler?.PlatformView as UIView ?? anchor.ToPlatform(context);
++            var window = anchorView.Window;
++            if (window is null)
++            {
++                AppLog.W("comboBox", "Dropdown not shown: the entry is not in a window");
++                return;
++            }
++            var anchorRect = anchorView.ConvertRectToView(anchorView.Bounds, window);
++            var safe = window.SafeAreaInsets;
++            double winW = window.Bounds.Width, winH = window.Bounds.Height;
++            double w = Math.Min(width, winW - 16);
++            double x = Math.Clamp((double)anchorRect.X, 8, Math.Max(8, winW - w - 8));
++            double y = anchorRect.Bottom;
++            if (y + height > winH - safe.Bottom && anchorRect.Top - height >= safe.Top)
++                y = anchorRect.Top - height;
++
++            backdrop = new PassThroughView(window.Bounds, Dismiss);
++            container = new UIView(new CGRect(x, y, w, height))
++            {
++                BackgroundColor = UIColor.White,
++                ClipsToBounds = true,
++            };
++            container.Layer.BorderColor = UIColor.LightGray.CGColor;
++            container.Layer.BorderWidth = 1;
++            container.Layer.CornerRadius = 4;
++
++            var listView = list.ToPlatform(context);
++            listView.RemoveFromSuperview();
++            container.AddSubview(listView);
++            listView.Frame = container.Bounds;
++            listView.AutoresizingMask = UIViewAutoresizing.FlexibleDimensions;
++            ((IView)list).Measure(w, height);
++            ((IView)list).Arrange(new Rect(0, 0, w, height));
++
++            window.AddSubview(backdrop);
++            window.AddSubview(container);
++        }
++
++        public void Dismiss()
++        {
++            container?.RemoveFromSuperview();
++            backdrop?.RemoveFromSuperview();
++            container = null;
++            backdrop = null;
++        }
++    }
++
++    /// <summary>Full-window view that closes the dropdown on any touch and lets the touch pass through.</summary>
++    private sealed class PassThroughView(CGRect frame, Action onTouch) : UIView(frame)
++    {
++        public override UIView? HitTest(CGPoint point, UIEvent? uievent)
++        {
++            MainThread.BeginInvokeOnMainThread(onTouch);
++            return null;
++        }
++    }
++#endif
+ }
+ 
+ internal class BoolToColorConverter : IValueConverter
+diff --git a/pktabs/PKTab.xaml.cs b/pktabs/PKTab.xaml.cs
+index 2134231..ea6449b 100644
+--- a/pktabs/PKTab.xaml.cs
++++ b/pktabs/PKTab.xaml.cs
+@@ -165,7 +165,7 @@ public partial class MainPage : ContentPage
+     public async void pk9picker_Clicked(object sender, EventArgs e)
+     {
+         EntityConverter.AllowIncompatibleConversion = PSettings.AllowIncompatibleConversion ? EntityCompatibilitySetting.AllowIncompatibleAll : EntityCompatibilitySetting.DisallowIncompatible;
+-        var pkfile = await FilePicker.PickAsync();
++        var pkfile = await PickedFiles.PickAsync();
+         if (pkfile is null)
+             return;
+         var input = File.ReadAllBytes(pkfile.FullPath);

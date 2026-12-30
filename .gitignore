@@ -1,0 +1,7 @@
+upstream/
+bin/
+obj/
+*.ipa
+*.binlog
+build.log
+.DS_Store

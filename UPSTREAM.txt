@@ -1,0 +1,6 @@
+# Upstream that the workflow fetches and patches (read with `source`).
+UPSTREAM_REPO=https://github.com/santacrab2/PKHeXMAUI.git
+UPSTREAM_COMMIT=68e4729a2554b80936486cee32d7a31ad16b38eb
+# Version of this integration (patches + workflow). Also written to CFBundleVersion.
+INTEGRATION_VERSION=0.1.3
+INTEGRATION_BUILD=4

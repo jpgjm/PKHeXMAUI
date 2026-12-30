@@ -1,0 +1,111 @@
+# Builds an unsigned (ad-hoc) IPA of santacrab2/PKHeXMAUI for SideStore.
+# The upstream commit in UPSTREAM.txt is fetched, patches/ are applied, and the
+# .NET MAUI iOS target is built without code signing.
+name: Build PKHeXMAUI IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # The newest .NET iOS workload follows the newest Xcode (27.3 on 2026-12-30), which is on
+    # the xcode-27 image, not on macos-26 (Xcode 26.0.1-26.6). See actions/runner-images.
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read UPSTREAM.txt
+        run: |
+          source UPSTREAM.txt
+          {
+            echo "UPSTREAM_REPO=$UPSTREAM_REPO"
+            echo "UPSTREAM_COMMIT=$UPSTREAM_COMMIT"
+            echo "INTEGRATION_VERSION=$INTEGRATION_VERSION"
+            echo "INTEGRATION_BUILD=$INTEGRATION_BUILD"
+          } >> "$GITHUB_ENV"
+
+      - name: Fetch upstream
+        run: |
+          git init -q upstream
+          cd upstream
+          git remote add origin "$UPSTREAM_REPO"
+          git fetch -q --depth 1 origin "$UPSTREAM_COMMIT"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='upstream %H %cd'
+
+      - name: Apply patches
+        run: bash scripts/apply-patches.sh upstream
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install the .NET MAUI iOS workload
+        run: |
+          dotnet --info | head -20
+          dotnet workload install maui-ios
+          dotnet workload list
+
+      - name: Select the Xcode the iOS workload was built for
+        run: |
+          # The pack name ends with the Xcode version (Microsoft.iOS.Sdk.net10.0_26.2 -> Xcode 26.2).
+          root="${DOTNET_ROOT:-$(dirname "$(readlink -f "$(command -v dotnet)")")}"
+          pack=$(ls -d "$root"/packs/Microsoft.iOS.Sdk.net10.0_* | sort -V | tail -1)
+          want=${pack##*_}
+          echo "iOS SDK pack: $(basename "$pack") -> Xcode $want"
+          ls -d /Applications/Xcode*.app
+          app=""
+          for c in "/Applications/Xcode_${want}.app" "/Applications/Xcode_${want}.0.app" /Applications/Xcode_${want}_*.app; do
+            if [ -d "$c" ]; then app="$c"; break; fi
+          done
+          if [ -z "$app" ]; then
+            echo "::error::The iOS workload needs Xcode $want, which is not on this runner. Change runs-on to an image that has it (actions/runner-images), or pin an older workload."
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build (Release, ios-arm64, no code signing)
+        working-directory: upstream
+        run: |
+          set +e
+          dotnet build PKHeX.MAUI.csproj -c Release -f net10.0-ios -r ios-arm64 \
+            -p:TargetFrameworks=net10.0-ios \
+            -p:EnableCodeSigning=false \
+            -p:IntegrationBuild="$INTEGRATION_BUILD" \
+            -bl:../msbuild.binlog 2>&1 | tee ../build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          grep -E ": error " ../build.log | sort -u | head -50 || true
+          exit $status
+
+      - name: Package IPA
+        run: |
+          app=$(ls -d upstream/bin/Release/net10.0-ios/ios-arm64/*.app | head -1)
+          echo "app: $app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' -c 'Print :MinimumOSVersion' "$app/Info.plist"
+          stamp=$(TZ=Asia/Tokyo date +%Y%m%d-%H%M)
+          name="PKHeXMAUI-v${INTEGRATION_VERSION}-${stamp}"
+          bash scripts/package-ipa.sh "$app" "$name.ipa"
+          echo "IPA_NAME=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: build-log
+          path: |
+            build.log
+            msbuild.binlog
+          if-no-files-found: ignore
